@@ -250,7 +250,6 @@ export default function AdminDashboard() {
           {tabs.map((value) => (
             <button key={value} onClick={() => setTab(value)} className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold ${tab === value ? 'bg-orange-600 text-white' : 'bg-white'}`}>
               {value}
-              {value === 'Sales / Orders' && activeOrders.length > 0 && <span className="ml-2 rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-700">{activeOrders.length}</span>}
             </button>
           ))}
         </nav>
@@ -348,10 +347,58 @@ export default function AdminDashboard() {
                 }} className="rounded-xl border border-blue-200 px-4 py-2 text-sm font-bold text-blue-700">Import this browser’s data</button>
               </div>
             </div>
-            <table className="w-full min-w-[900px] text-left text-sm"><thead><tr className="border-b"><th className="p-3">Order</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Status</th><th>Partner</th></tr></thead><tbody>
-              {activeOrders.map((order) => <tr key={order.id} className="border-b"><td className="p-3">{order.id}<br /><span className="text-xs text-slate-500">{new Date(order.createdAt).toLocaleString()}</span></td><td>{order.customer.name}<br /><a href={`tel:${order.customer.phone}`}>{order.customer.phone}</a><br /><span className="text-xs">{order.customer.address}</span>{order.customer.location && <a href={`https://www.google.com/maps/search/?api=1&query=${order.customer.location.lat},${order.customer.location.lng}`} target="_blank" rel="noreferrer" className="mt-1 block text-xs font-bold text-blue-600">Open customer location</a>}</td><td>{order.items.map((item) => <div key={item.key}>{item.name} {item.variant} × {item.quantity}</div>)}</td><td>₹{order.total}</td><td>{order.paymentMode}{order.utr && <div className="text-xs">{order.utr}</div>}</td><td><label className="block min-w-44"><span className="sr-only">Order status</span><select aria-label="Order status" value={order.status} onChange={(event) => updateOrder(order.id, { status: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-orange-50 px-3 py-2.5 text-sm font-bold text-slate-800 shadow-sm outline-none transition hover:border-orange-300 focus:border-orange-500 focus:ring-4 focus:ring-orange-100">{['Pending', 'Preparing', 'Ready for Pickup', 'Out for Delivery', 'Delivered'].map((value) => <option key={value}>{value}</option>)}</select></label></td><td><label className="block min-w-56"><span className="sr-only">Assign delivery partner</span><select aria-label="Assign delivery partner" value={order.deliveryPartner} onChange={(event) => updateOrder(order.id, { deliveryPartner: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 shadow-sm outline-none transition hover:border-orange-300 focus:border-orange-500 focus:ring-4 focus:ring-orange-100"><option value="">Unassigned</option>{store.admins.map((admin) => <option key={admin.id} value={admin.email}>{admin.email}</option>)}</select></label></td></tr>)}
-            </tbody></table>
-            {!activeOrders.length && <p className="p-8 text-center text-slate-500">No active orders right now.</p>}
+            <table className="w-full min-w-[900px] text-left text-sm">
+              <thead>
+                <tr className="border-b">
+                  <th className="p-3">Order</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Status</th><th>Partner</th>
+                </tr>
+              </thead>
+              <tbody>
+                {store.orders.map((order) => {
+                  const delivered = order.status === 'Delivered';
+                  return (
+                    <tr key={order.id} className={`border-b ${delivered ? 'bg-slate-50 text-slate-500' : ''}`}>
+                      <td className="p-3">{order.id}<br /><span className="text-xs text-slate-500">{new Date(order.createdAt).toLocaleString()}</span></td>
+                      <td>
+                        {order.customer.name}<br />
+                        {delivered ? order.customer.phone : <a href={`tel:${order.customer.phone}`}>{order.customer.phone}</a>}<br />
+                        <span className="text-xs">{order.customer.address}</span>
+                        {order.customer.location && !delivered && <a href={`https://www.google.com/maps/search/?api=1&query=${order.customer.location.lat},${order.customer.location.lng}`} target="_blank" rel="noreferrer" className="mt-1 block text-xs font-bold text-blue-600">Open customer location</a>}
+                      </td>
+                      <td>{order.items.map((item) => <div key={item.key}>{item.name} {item.variant} × {item.quantity}</div>)}</td>
+                      <td>₹{order.total}</td>
+                      <td>{order.paymentMode}{order.utr && <div className="text-xs">{order.utr}</div>}</td>
+                      <td>
+                        {delivered ? (
+                          <span className="inline-flex rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-800">Delivered · complete</span>
+                        ) : (
+                          <label className="block min-w-44">
+                            <span className="sr-only">Order status</span>
+                            <select aria-label="Order status" value={order.status} onChange={(event) => updateOrder(order.id, { status: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-orange-50 px-3 py-2.5 text-sm font-bold text-slate-800 shadow-sm outline-none transition hover:border-orange-300 focus:border-orange-500 focus:ring-4 focus:ring-orange-100">
+                              {['Pending', 'Preparing', 'Ready for Pickup', 'Out for Delivery', 'Delivered'].map((value) => <option key={value}>{value}</option>)}
+                            </select>
+                          </label>
+                        )}
+                      </td>
+                      <td>
+                        {delivered ? (
+                          <span className="text-sm">{order.deliveryPartner || 'Unassigned'}</span>
+                        ) : (
+                          <label className="block min-w-56">
+                            <span className="sr-only">Assign delivery partner</span>
+                            <select aria-label="Assign delivery partner" value={order.deliveryPartner} onChange={(event) => updateOrder(order.id, { deliveryPartner: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 shadow-sm outline-none transition hover:border-orange-300 focus:border-orange-500 focus:ring-4 focus:ring-orange-100">
+                              <option value="">Unassigned</option>
+                              {store.admins.map((admin) => <option key={admin.id} value={admin.email}>{admin.email}</option>)}
+                            </select>
+                          </label>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {!store.orders.length && <p className="p-8 text-center text-slate-500">No orders yet.</p>}
           </section>
         )}
 
