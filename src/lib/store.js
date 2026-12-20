@@ -163,26 +163,19 @@ async function loadStore() {
   let admins = [];
 
   if (profile?.role === 'main_admin') {
-    const [ordersResult, pricesResult, activityResult, profilesResult, invitesResult] = await Promise.all([
+    const [ordersResult, pricesResult, activityResult, profilesResult] = await Promise.all([
       supabase.from('orders').select('*').order('created_at', { ascending: false }),
       supabase.from('price_logs').select('*').order('at', { ascending: false }),
       supabase.from('activity_logs').select('*').order('at', { ascending: false }),
       supabase.from('profiles').select('id, email, role, created_at').eq('role', 'sub_admin'),
-      supabase.from('staff_invites').select('email, role, created_at').eq('role', 'sub_admin'),
     ]);
-    [ordersResult, pricesResult, activityResult, profilesResult, invitesResult].forEach(failIfError);
+    [ordersResult, pricesResult, activityResult, profilesResult].forEach(failIfError);
     orders = (ordersResult.data || []).map(fromOrderRow);
     priceLogs = (pricesResult.data || []).map(fromPriceLogRow);
     activityLogs = (activityResult.data || []).map(fromActivityLogRow);
     admins = [
       ...(profilesResult.data || []).map((row) => ({
         id: row.id,
-        email: row.email,
-        role: row.role,
-        createdAt: row.created_at,
-      })),
-      ...(invitesResult.data || []).map((row) => ({
-        id: `invite:${row.email}`,
         email: row.email,
         role: row.role,
         createdAt: row.created_at,

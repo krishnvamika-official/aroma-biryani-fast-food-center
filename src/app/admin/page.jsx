@@ -34,6 +34,10 @@ export default function AdminDashboard() {
   const [query, setQuery] = useState('');
   const [newProduct, setNewProduct] = useState({ name: '', category: CATEGORIES[0], price: '', veg: true, customisable: false, image: '' });
   const [imageError, setImageError] = useState('');
+  const [newPartner, setNewPartner] = useState({ email: '', password: '' });
+  const [partnerError, setPartnerError] = useState('');
+  const [partnerNotice, setPartnerNotice] = useState('');
+  const [partnerBusy, setPartnerBusy] = useState(false);
 
   useEffect(() => {
     if (!store.ready) return;
@@ -48,6 +52,7 @@ export default function AdminDashboard() {
     product.category.toLowerCase().includes(query.toLowerCase())
   ));
   const deleted = store.products.filter((product) => product.deleted);
+  const activeOrders = store.orders.filter((order) => order.status !== 'Delivered');
 
   const updateProduct = (id, changes, activity = null) => {
     store.update((current) => ({
@@ -178,22 +183,39 @@ export default function AdminDashboard() {
     });
   };
 
-  const addAdmin = async () => {
-    const email = window.prompt('Delivery partner email');
-    if (!email) return;
-    const normalizedEmail = normalizeEmail(email);
-    if (store.admins.some((admin) => normalizeEmail(admin.email) === normalizedEmail)) {
-      window.alert('A delivery partner with this email already exists.');
-      return;
+  const addAdmin = async (event) => {
+    event.preventDefault();
+    setPartnerError('');
+    setPartnerNotice('');
+    setPartnerBusy(true);
+    try {
+      if (!supabase) throw new Error('Supabase is not configured.');
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!session) throw new Error('Your admin session has expired. Sign in again.');
+
+      const response = await fetch('/api/admin/subadmins', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: normalizeEmail(newPartner.email),
+          password: newPartner.password,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Unable to create the sub-admin account.');
+
+      setNewPartner({ email: '', password: '' });
+      setPartnerNotice(`${result.updated ? 'Password updated for' : 'Account created for'} ${result.email}. Share the login ID and password with the partner.`);
+      await store.refresh();
+    } catch (error) {
+      setPartnerError(error.message || 'Unable to create the sub-admin account.');
+    } finally {
+      setPartnerBusy(false);
     }
-    const saved = await store.update((current) => ({
-      ...current,
-      admins: [...current.admins, { id: `invite:${normalizedEmail}`, email: normalizedEmail, role: 'sub_admin', createdAt: new Date().toISOString() }],
-    }), {
-      action: 'Delivery partner invited',
-      details: { email: normalizedEmail },
-    });
-    if (!saved) window.alert(store.storageError || 'Unable to invite this delivery partner.');
   };
 
   const updateOrder = (id, changes) => {
@@ -207,24 +229,13 @@ export default function AdminDashboard() {
   };
 
   const clearPartnerOrders = (admin) => {
-    if (!window.confirm(`Delete all orders assigned to ${admin.email}? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete active orders assigned to ${admin.email}? Delivered records will be kept.`)) return;
     store.update((current) => ({
       ...current,
-      orders: current.orders.filter((order) => order.deliveryPartner !== admin.email),
+      orders: current.orders.filter((order) => order.deliveryPartner !== admin.email || order.status === 'Delivered'),
     }), {
       action: 'Partner orders cleared',
       details: { partner: admin.email },
-    });
-  };
-
-  const clearCompletedOrders = () => {
-    if (!window.confirm('Delete all delivered orders for a fresh monthly start?')) return;
-    store.update((current) => ({
-      ...current,
-      orders: current.orders.filter((order) => order.status !== 'Delivered'),
-    }), {
-      action: 'Completed orders cleared',
-      details: { month: new Date().toISOString().slice(0, 7) },
     });
   };
 
@@ -239,7 +250,7 @@ export default function AdminDashboard() {
           {tabs.map((value) => (
             <button key={value} onClick={() => setTab(value)} className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold ${tab === value ? 'bg-orange-600 text-white' : 'bg-white'}`}>
               {value}
-              {value === 'Sales / Orders' && store.orders.length > 0 && <span className="ml-2 rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-700">{store.orders.length}</span>}
+              {value === 'Sales / Orders' && activeOrders.length > 0 && <span className="ml-2 rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-700">{activeOrders.length}</span>}
             </button>
           ))}
         </nav>
@@ -327,7 +338,7 @@ export default function AdminDashboard() {
         {tab === 'Sales / Orders' && (
           <section className="overflow-x-auto rounded-2xl bg-white p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-slate-500">{store.orders.length} order(s) in Supabase.</p>
+              <p className="text-sm text-slate-500">{activeOrders.length} active order(s). Delivered orders are retained in Supabase.</p>
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => store.refresh()} className="rounded-xl border px-4 py-2 text-sm font-bold">Refresh orders</button>
                 <button onClick={async () => {
@@ -335,13 +346,12 @@ export default function AdminDashboard() {
                   const imported = await store.importLocalData();
                   if (imported) window.alert('Browser data imported into Supabase. Partner accounts must create new Supabase passwords.');
                 }} className="rounded-xl border border-blue-200 px-4 py-2 text-sm font-bold text-blue-700">Import this browser’s data</button>
-                <button onClick={clearCompletedOrders} className="rounded-xl border border-red-200 px-4 py-2 text-sm font-bold text-red-600">Clear delivered orders (monthly reset)</button>
               </div>
             </div>
             <table className="w-full min-w-[900px] text-left text-sm"><thead><tr className="border-b"><th className="p-3">Order</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Status</th><th>Partner</th></tr></thead><tbody>
-              {store.orders.map((order) => <tr key={order.id} className="border-b"><td className="p-3">{order.id}<br /><span className="text-xs text-slate-500">{new Date(order.createdAt).toLocaleString()}</span></td><td>{order.customer.name}<br /><a href={`tel:${order.customer.phone}`}>{order.customer.phone}</a><br /><span className="text-xs">{order.customer.address}</span>{order.customer.location && <a href={`https://www.google.com/maps/search/?api=1&query=${order.customer.location.lat},${order.customer.location.lng}`} target="_blank" rel="noreferrer" className="mt-1 block text-xs font-bold text-blue-600">Open customer location</a>}</td><td>{order.items.map((item) => <div key={item.key}>{item.name} {item.variant} × {item.quantity}</div>)}</td><td>₹{order.total}</td><td>{order.paymentMode}{order.utr && <div className="text-xs">{order.utr}</div>}</td><td><select value={order.status} onChange={(event) => updateOrder(order.id, { status: event.target.value })} className="rounded border p-2">{['Pending', 'Preparing', 'Ready for Pickup', 'Out for Delivery', 'Delivered'].map((value) => <option key={value}>{value}</option>)}</select></td><td><select aria-label="Assign delivery partner" value={order.deliveryPartner} onChange={(event) => updateOrder(order.id, { deliveryPartner: event.target.value })} className="rounded border p-2"><option value="">Assign delivery partner</option>{store.admins.map((admin) => <option key={admin.id} value={admin.email}>{admin.email}</option>)}</select></td></tr>)}
+              {activeOrders.map((order) => <tr key={order.id} className="border-b"><td className="p-3">{order.id}<br /><span className="text-xs text-slate-500">{new Date(order.createdAt).toLocaleString()}</span></td><td>{order.customer.name}<br /><a href={`tel:${order.customer.phone}`}>{order.customer.phone}</a><br /><span className="text-xs">{order.customer.address}</span>{order.customer.location && <a href={`https://www.google.com/maps/search/?api=1&query=${order.customer.location.lat},${order.customer.location.lng}`} target="_blank" rel="noreferrer" className="mt-1 block text-xs font-bold text-blue-600">Open customer location</a>}</td><td>{order.items.map((item) => <div key={item.key}>{item.name} {item.variant} × {item.quantity}</div>)}</td><td>₹{order.total}</td><td>{order.paymentMode}{order.utr && <div className="text-xs">{order.utr}</div>}</td><td><label className="block min-w-44"><span className="sr-only">Order status</span><select aria-label="Order status" value={order.status} onChange={(event) => updateOrder(order.id, { status: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-orange-50 px-3 py-2.5 text-sm font-bold text-slate-800 shadow-sm outline-none transition hover:border-orange-300 focus:border-orange-500 focus:ring-4 focus:ring-orange-100">{['Pending', 'Preparing', 'Ready for Pickup', 'Out for Delivery', 'Delivered'].map((value) => <option key={value}>{value}</option>)}</select></label></td><td><label className="block min-w-56"><span className="sr-only">Assign delivery partner</span><select aria-label="Assign delivery partner" value={order.deliveryPartner} onChange={(event) => updateOrder(order.id, { deliveryPartner: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 shadow-sm outline-none transition hover:border-orange-300 focus:border-orange-500 focus:ring-4 focus:ring-orange-100"><option value="">Unassigned</option>{store.admins.map((admin) => <option key={admin.id} value={admin.email}>{admin.email}</option>)}</select></label></td></tr>)}
             </tbody></table>
-            {!store.orders.length && <p className="p-8 text-center text-slate-500">No incoming orders.</p>}
+            {!activeOrders.length && <p className="p-8 text-center text-slate-500">No active orders right now.</p>}
           </section>
         )}
 
@@ -349,9 +359,23 @@ export default function AdminDashboard() {
         {tab === 'Activity Log' && <section className="rounded-2xl bg-white p-5">{store.activityLogs.map((log) => <div key={log.id} className="border-b p-3"><strong>{log.action}</strong> · {JSON.stringify(log.details)} · {new Date(log.at).toLocaleString()}</div>)}{!store.activityLogs.length && <p className="p-8 text-center text-slate-500">No activity yet.</p>}</section>}
         {tab === 'Sub-Admins' && (
           <section className="rounded-2xl bg-white p-5">
-            <button onClick={addAdmin} className="rounded-xl bg-orange-600 px-5 py-3 font-bold text-white">+ Invite Delivery Partner</button>
+            <div className="mb-6 rounded-2xl bg-slate-50 p-5">
+              <h2 className="text-lg font-black">Create delivery partner account</h2>
+              <p className="mt-1 text-sm text-slate-500">Set the email login ID and password. No email confirmation is required; account creation uses the server-only Supabase service key.</p>
+              <form onSubmit={addAdmin} className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+                <label className="text-sm font-bold">Login ID (email)
+                  <input required type="email" autoComplete="email" value={newPartner.email} onChange={(event) => setNewPartner({ ...newPartner, email: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-white p-3 font-normal outline-none transition focus:border-orange-500 focus:ring-4 focus:ring-orange-100" placeholder="partner@example.com" />
+                </label>
+                <label className="text-sm font-bold">Password
+                  <input required minLength={8} type="password" autoComplete="new-password" value={newPartner.password} onChange={(event) => setNewPartner({ ...newPartner, password: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-white p-3 font-normal outline-none transition focus:border-orange-500 focus:ring-4 focus:ring-orange-100" placeholder="At least 8 characters" />
+                </label>
+                <button disabled={partnerBusy || !store.isConfigured} className="self-end rounded-xl bg-orange-600 px-5 py-3 font-bold text-white transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-60">{partnerBusy ? 'Creating…' : 'Create account'}</button>
+              </form>
+              {partnerError && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{partnerError}</p>}
+              {partnerNotice && <p role="status" className="mt-3 rounded-xl bg-green-50 p-3 text-sm text-green-700">{partnerNotice}</p>}
+            </div>
             {store.admins.map((admin) => {
-              const orderCount = store.orders.filter((order) => order.deliveryPartner === admin.email).length;
+              const orderCount = activeOrders.filter((order) => order.deliveryPartner === admin.email).length;
               return (
                 <div key={admin.id} className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
                   <div><p className="font-bold">{admin.email}</p><p className="text-xs text-slate-500">{orderCount} assigned order(s)</p></div>

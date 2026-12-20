@@ -18,10 +18,8 @@ export default function DeliveryPortal() {
   if (!authorized) return null;
 
   const partner = store.profile.email;
-  const assigned = store.orders.filter((order) => order.deliveryPartner === partner);
+  const assigned = store.orders.filter((order) => order.deliveryPartner === partner && order.status !== 'Delivered');
   const ready = store.orders.filter((order) => order.status === 'Ready for Pickup' && !order.deliveryPartner);
-  const deliveredCount = assigned.filter((order) => order.status === 'Delivered').length;
-  const activeCount = assigned.filter((order) => order.status !== 'Delivered').length;
 
   const updateOrder = (id, changes) => {
     store.update((current) => ({
@@ -74,13 +72,12 @@ export default function DeliveryPortal() {
       <div className="mx-auto max-w-xl">
         {store.storageError && <div role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{store.storageError}</div>}
         <header className="mb-5 flex items-center justify-between"><div><p className="text-xs font-bold text-orange-600">Aroma Delivery</p><h1 className="text-2xl font-black">My Deliveries</h1></div><button onClick={async () => { await supabase?.auth.signOut(); router.push('/delivery/login'); }} className="text-sm font-bold">Sign out</button></header>
-        <section className="mb-6 grid grid-cols-3 gap-3">
-          <div className="rounded-2xl bg-white p-4 text-center"><p className="text-2xl font-black text-orange-600">{assigned.length}</p><p className="text-xs text-slate-500">Assigned</p></div>
-          <div className="rounded-2xl bg-white p-4 text-center"><p className="text-2xl font-black text-blue-600">{activeCount}</p><p className="text-xs text-slate-500">Active</p></div>
-          <div className="rounded-2xl bg-white p-4 text-center"><p className="text-2xl font-black text-green-600">{deliveredCount}</p><p className="text-xs text-slate-500">Delivered</p></div>
+        <section className="mb-6 grid grid-cols-2 gap-3">
+          <div className="rounded-2xl bg-white p-4 text-center"><p className="text-2xl font-black text-orange-600">{assigned.length}</p><p className="text-xs text-slate-500">Active deliveries</p></div>
+          <div className="rounded-2xl bg-white p-4 text-center"><p className="text-2xl font-black text-blue-600">{ready.length}</p><p className="text-xs text-slate-500">Ready to accept</p></div>
         </section>
         {!!ready.length && <section><h2 className="mb-3 font-black">Ready for pickup</h2><div className="space-y-4">{ready.map((order) => <OrderCard key={order.id} order={order} canAccept />)}</div></section>}
-        <section className="mt-6"><h2 className="mb-3 font-black">Assigned to me</h2><div className="space-y-4">{assigned.map((order) => <OrderCard key={order.id} order={order} />)}{!assigned.length && <p className="rounded-2xl bg-white p-8 text-center text-slate-500">No assigned deliveries.</p>}</div></section>
+        <section className="mt-6"><h2 className="mb-3 font-black">My active deliveries</h2><div className="space-y-4">{assigned.map((order) => <OrderCard key={order.id} order={order} />)}{!assigned.length && <p className="rounded-2xl bg-white p-8 text-center text-slate-500">No active deliveries assigned.</p>}</div></section>
       </div>
     </main>
   );
